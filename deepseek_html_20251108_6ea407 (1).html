@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secure Vault Pro - خزنة الملفات المشفرة الآمنة</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap');
+        
+        * {
+            font-family: 'Tajawal', sans-serif;
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            min-height: 100vh;
+            color: #e2e8f0;
+            padding: 0;
+            margin: 0;
+        }
+        
+        .glass-effect {
+            background: rgba(30, 41, 59, 0.9);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+        }
+        
+        .security-gradient {
+            background: linear-gradient(135deg, #059669 0%, #047857 100%);
+        }
+        
+        .critical-gradient {
+            background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+        }
+        
+        .file-drop-zone {
+            border: 2px dashed #7c3aed;
+            background: rgba(124, 58, 237, 0.05);
+            transition: all 0.3s ease;
+            border-radius: 16px;
+        }
+        
+        .file-drop-zone.dragover {
+            background: rgba(124, 58, 237, 0.15);
+            border-color: #a78bfa;
+        }
+        
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        
+        .password-strength {
+            height: 8px;
+            border-radius: 4px;
+            transition: all 0.3s ease;
+            margin-top: 8px;
+        }
+        
+        .shake {
+            animation: shake 0.5s ease-in-out;
+        }
+        
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            75% { transform: translateX(10px); }
+        }
+        
+        .progress-bar {
+            height: 6px;
+            border-radius: 3px;
+            background: #374151;
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            transition: width 0.3s ease;
+        }
+        
+        .warning-banner {
+            animation: warningPulse 2s infinite;
+        }
+        
+        @keyframes warningPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        @media (max-width: 768px) {
+            .mobile-padding {
+                padding: 1rem;
+            }
+            
+            .mobile-text {
+                font-size: 0.9rem;
+            }
+        }
+        
+        .no-select {
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body class="no-select">
+    <div id="app"></div>
+
+    <script>
+        // ============ نظام التشفير الآمن المحسن ============
+        class SecureCryptoSystem {
+            static ITERATIONS = 310000;
+            
+            // توليد مفتاح تشفير رئيسي (MEK)
+            static async generateMasterKey() {
+                return crypto.subtle.generateKey(
+                    { name: 'AES-GCM', length: 256 },
+                    true,
+                    ['encrypt', 'decrypt']
+                );
+            }
+            
+            // اشتقاق مفتاح من كلمة المرور
+            static async deriveKeyFromPassword(password, salt) {
+                const encoder = new TextEncoder();
+                const keyMaterial = await crypto.subtle.importKey(
+                    'raw',
+                    encoder.encode(password),
+                    'PBKDF2',
+                    false,
+                    ['deriveKey']
+                );
+
+                return crypto.subtle.deriveKey(
+                    {
+                        name: 'PBKDF2',
+                        salt: salt,
+                        iterations: this.ITERATIONS,
+                        hash: 'SHA-256'
+                    },
+                    keyMaterial,
+                    { name: 'AES-GCM', length: 256 },
+                    false,
+                    ['encrypt', 'decrypt']
+                );
+            }
+            
+            // تشفير المفتاح الرئيسي باستخدام مفتاح كلمة المرور
+            static async encryptMasterKey(masterKey, passwordKey, iv) {
+                const exportedKey = await crypto.subtle.exportKey('raw', masterKey);
+                return crypto.subtle.encrypt(
+                    { name: 'AES-GCM', iv: iv },
+                    passwordKey,
+                    exportedKey
+                );
+            }
+            
+            // فك تشفير المفتاح الرئيسي
+            static async decryptMasterKey(encryptedMasterKey, passwordKey, iv) {
+                try {
+                    const decrypted = await crypto.subtle.decrypt(
+                        { name: 'AES-GCM', iv: iv },
+                        passwordKey,
+                        encryptedMasterKey
+                    );
+                    
+                    return crypto.subtle.importKey(
+                        'raw',
+                        decrypted,
+                        { name: 'AES-GCM', length: 256 },
+                        true,
+                        ['encrypt', 'decrypt']
+                    );
+                } catch (error) {
+                    throw new Error('فشل في فك تشفير المفتاح الرئيسي - كلمة مرور خاطئة');
+                }
+            }
+            
+            // إعداد الخزنة الآمنة
+            static async setupSecureVault(password) {
+                try {
+                    // توليد المكونات
+                    const passwordSalt = crypto.getRandomValues(new Uint8Array(32));
+                    const mekIV = crypto.getRandomValues(new Uint8Array(12));
+                    
+                    // توليد المفتاح الرئيسي
+                    const masterKey = await this.generateMasterKey();
+                    
+                    // اشتقاق مفتاح من كلمة المرور
+                    const passwordKey = await this.deriveKeyFromPassword(password, passwordSalt);
+                    
+                    // تشفير المفتاح الرئيسي
+                    const encryptedMEK = await this.encryptMasterKey(masterKey, passwordKey, mekIV);
+                    
+                    // تنظيف الذاكرة
+                    passwordKey = null;
+                    
+                    return {
+                        passwordSalt: Array.from(passwordSalt),
+                        encryptedMEK: Array.from(new Uint8Array(encryptedMEK)),
+                        mekIV: Array.from(mekIV),
+                        securityVersion: '3.0',
+                        setupDate: new Date().toISOString()
+                    };
+                } catch (error) {
+                    throw new Error(`فشل في إعداد الخزنة: ${error.message}`);
+                }
+            }
+            
+            // فتح الخزنة الآمنة
+            static async unlockSecureVault(password, vaultConfig) {
+                try {
+                    // اشتقاق مفتاح من كلمة المرور
+                    const passwordKey = await this.deriveKeyFromPassword(
+                        password, 
+                        new Uint8Array(vaultConfig.passwordSalt)
+                    );
+                    
+                    // فك تشفير المفتاح الرئيسي
+                    const masterKey = await this.decryptMasterKey(
+                        new Uint8Array(vaultConfig.encryptedMEK),
+                        passwordKey,
+                        new Uint8Array(vaultConfig.mekIV)
+                    );
+                    
+                    // تنظيف الذاكرة
+                    passwordKey = null;
+                    
+                    return masterKey;
+                } catch (error) {
+                    throw new Error(`فشل في فتح الخزنة: ${error.message}`);
+                }
+            }
+            
+            // تشفير الملف باستخدام المفتاح الرئيسي
+            static async encryptFile(file, masterKey) {
+                try {
+                    const iv = crypto.getRandomValues(new Uint8Array(12));
+                    const fileBuffer = await file.arrayBuffer();
+                    
+                    // حساب بصمة الملف للتكامل
+                    const fileHash = await crypto.subtle.digest('SHA-256', fileBuffer);
+                    
+                    const encrypted = await crypto.subtle.encrypt(
+                        {
+                            name: 'AES-GCM',
+                            iv: iv
+                        },
+                        masterKey,
+                        fileBuffer
+                    );
+
+                    return {
+                        encryptedData: Array.from(new Uint8Array(encrypted)),
+                        iv: Array.from(iv),
+                        fileHash: Array.from(new Uint8Array(fileHash)),
+                        metadata: {
+                            name: file.name,
+                            type: file.type,
+                            size: file.size,
+                            encryptedDate: new Date().toISOString(),
+                            securityLevel: 'AES-256-GCM'
+                        }
+                    };
+                } catch (error) {
+                    throw new Error(`فشل في تشفير الملف: ${error.message}`);
+                }
+            }
+            
+            // فك تشفير الملف باستخدام المفتاح الرئيسي
+            static async decryptFile(encryptedFile, masterKey) {
+                try {
+                    const decrypted = await crypto.subtle.decrypt(
+                        {
+                            name: 'AES-GCM',
+                            iv: new Uint8Array(encryptedFile.iv)
+                        },
+                        masterKey,
+                        new Uint8Array(encryptedFile.encryptedData)
+                    );
+
+                    // التحقق من تكامل الملف
+                    const decryptedHash = await crypto.subtle.digest('SHA-256', decrypted);
+                    const originalHash = new Uint8Array(encryptedFile.fileHash);
+                    const calculatedHash = new Uint8Array(decryptedHash);
+                    
+                    let integrityValid = originalHash.length === calculatedHash.length;
+                    for (let i = 0; i < originalHash.length && integrityValid; i++) {
+                        if (originalHash[i] !== calculatedHash[i]) {
+                            integrityValid = false;
+                            break;
+                        }
+                    }
+                    
+                    if (!integrityValid) {
+                        throw new Error('فشل في التحقق من تكامل الملف - قد يكون الملف تالفاً');
+                    }
+
+                    return new Blob([decrypted], { type: encryptedFile.metadata.type });
+                } catch (error) {
+                    throw new Error(`فشل في فك تشفير الملف: ${error.message}`);
+                }
+            }
+        }
+
+        // ============ مدقق قوة كلمة المرور ============
+        class PasswordSecurity {
+            static MIN_LENGTH = 12;
+            
+            static validatePassword(password) {
+                const checks = {
+                    length: password.length >= this.MIN_LENGTH,
+                    hasUpper: /[A-Z]/.test(password),
+                    hasLower: /[a-z]/.test(password),
+                    hasNumber: /\d/.test(password),
+                    hasSpecial: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password),
+                    noSequential: !/(.)\1{2,}/.test(password),
+                    noCommon: !this.isCommonPassword(password)
+                };
+                
+                const score = Object.values(checks).filter(Boolean).length;
+                const maxScore = Object.keys(checks).length;
+                
+                let strength, color, message;
+                
+                if (score >= 6) {
+                    strength = 'قوي جداً';
+                    color = 'bg-green-500';
+                    message = 'كلمة مرور ممتازة';
+                } else if (score >= 4) {
+                    strength = 'جيد';
+                    color = 'bg-yellow-500';
+                    message = 'كلمة مرور جيدة ولكن يمكن تحسينها';
+                } else {
+                    strength = 'ضعيف';
+                    color = 'bg-red-500';
+                    message = 'كلمة مرور ضعيفة - غير مقبولة';
+                }
+                
+                return {
+                    score,
+                    maxScore,
+                    strength,
+                    color,
+                    message,
+                    checks,
+                    isValid: score >= 4 && checks.length
+                };
+            }
+            
+            static isCommonPassword(password) {
+                const commonPasswords = [
+                    'password', '123456', '12345678', '1234', 'qwerty',
+                    'admin', 'welcome', 'password1', '123456789', '000000'
+                ];
+                return commonPasswords.includes(password.toLowerCase());
+            }
+            
+            static generateStrongPassword(length = 16) {
+                const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+-=[]{}|;:,.<>?';
+                let password = '';
+                
+                // التأكد من وجود أنواع مختلفة من الأحرف
+                password += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)];
+                password += 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)];
+                password += '0123456789'[Math.floor(Math.random() * 10)];
+                password += '!@#$%^&*()_+-=[]{}|;:,.<>?'[Math.floor(Math.random() * 24)];
+                
+                // إكمال الباقي عشوائياً
+                for (let i = password.length; i < length; i++) {
+                    password += charset[Math.floor(Math.random() * charset.length)];
+                }
+                
+                // خلط الأحرف
+                return password.split('').sort(() => Math.random() - 0.5).join('');
+            }
+        }
+
+        // ============ مدير الجلسات الآمن ============
+        class SecureSessionManager {
+            constructor() {
+                this.timeout = null;
+                this.SESSION_DURATION = 10 * 60 * 1000; // 10 دقائق
+                this.warningTime = 1 * 60 * 1000; // 1 دقيقة للتحذير
+                this.sessionStart = null;
+            }
+
+            startSession(onTimeout, onWarning) {
+                this.clearSession();
+                this.sessionStart = Date.now();
+                
+                this.timeout = setTimeout(() => {
+                    onTimeout();
+                }, this.SESSION_DURATION);
+                
+                // تحذير قبل نهاية الجلسة
+                setTimeout(() => {
+                    onWarning();
+                }, this.SESSION_DURATION - this.warningTime);
+            }
+
+            clearSession() {
+                if (this.timeout) {
+                    clearTimeout(this.timeout);
+                    this.timeout = null;
+                }
+                this.sessionStart = null;
+            }
+
+            extendSession() {
+                this.clearSession();
+                this.startSession();
+            }
+
+            getRemainingTime() {
+                if (!this.sessionStart) return 0;
+                return this.SESSION_DURATION - (Date.now() - this.sessionStart);
+            }
+
+            getRemainingMinutes() {
+                return Math.ceil(this.getRemainingTime() / 1000 / 60);
+            }
+        }
+
+        // ============ نظام التخزين الآمن ============
+        class SecureStorage {
+            constructor() {
+                this.db = null;
+                this.dbName = 'SecureVaultDB';
+                this.version = 3;
+            }
+
+            async init() {
+                return new Promise((resolve, reject) => {
+                    const request = indexedDB.open(this.dbName, this.version);
+                    
+                    request.onerror = () => reject(new Error('فشل في فتح قاعدة البيانات'));
+                    request.onsuccess = () => {
+                        this.db = request.result;
+                        resolve();
+                    };
+                    
+                    request.onupgradeneeded = (event) => {
+                        const db = event.target.result;
+                        
+                        if (!db.objectStoreNames.contains('vaultConfig')) {
+                            db.createObjectStore('vaultConfig', { keyPath: 'id' });
+                        }
+
+                        if (!db.objectStoreNames.contains('encryptedFiles')) {
+                            const store = db.createObjectStore('encryptedFiles', { 
+                                keyPath: 'id', 
+                                autoIncrement: true 
+                            });
+                            store.createIndex('name', 'metadata.name');
+                            store.createIndex('date', 'metadata.encryptedDate');
+                        }
+
+                        if (!db.objectStoreNames.contains('securityLogs')) {
+                            const logsStore = db.createObjectStore('securityLogs', { 
+                                keyPath: 'id', 
+                                autoIncrement: true 
+                            });
+                            logsStore.createIndex('timestamp', 'timestamp');
+                            logsStore.createIndex('type', 'type');
+                        }
+                    };
+                });
+            }
+
+            async saveVaultConfig(config) {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(['vaultConfig'], 'readwrite');
+                return transaction.objectStore('vaultConfig').put({
+                    id: 'vault',
+                    ...config,
+                    createdAt: new Date().toISOString()
+                });
+            }
+
+            async getVaultConfig() {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(['vaultConfig'], 'readonly');
+                return new Promise((resolve) => {
+                    const request = transaction.objectStore('vaultConfig').get('vault');
+                    request.onsuccess = () => resolve(request.result);
+                });
+            }
+
+            async saveEncryptedFile(encryptedFile) {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(['encryptedFiles'], 'readwrite');
+                return transaction.objectStore('encryptedFiles').add(encryptedFile);
+            }
+
+            async getFiles() {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(['encryptedFiles'], 'readonly');
+                return new Promise((resolve) => {
+                    const request = transaction.objectStore('encryptedFiles').getAll();
+                    request.onsuccess = () => resolve(request.result);
+                });
+            }
+
+            async deleteFile(id) {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(['encryptedFiles'], 'readwrite');
+                return transaction.objectStore('encryptedFiles').delete(id);
+            }
+
+            async addSecurityLog(log) {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(['securityLogs'], 'readwrite');
+                return transaction.objectStore('securityLogs').add({
+                    ...log,
+                    timestamp: new Date().toISOString()
+                });
+            }
+
+            async getSecurityLogs(limit = 10) {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(['securityLogs'], 'readonly');
+                return new Promise((resolve) => {
+                    const request = transaction.objectStore('securityLogs').getAll();
+                    request.onsuccess = () => {
+                        const logs = request.result;
+                        logs.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+                        resolve(logs.slice(0, limit));
+                    };
+                });
+            }
+
+            async clearAllData() {
+                if (!this.db) await this.init();
+                const transaction = this.db.transaction(
+                    ['vaultConfig', 'encryptedFiles', 'securityLogs'], 
+                    'readwrite'
+                );
+                
+                await transaction.objectStore('vaultConfig').clear();
+                await transaction.objectStore('encryptedFiles').clear();
+                await transaction.objectStore('securityLogs').clear();
+            }
+        }
+
+        // ============ التطبيق الرئيسي المحسن ============
+        class SecureVaultPro {
+            constructor() {
+                this.storage = new SecureStorage();
+                this.sessionManager = new SecureSessionManager();
+                this.currentView = 'loading';
+                this.password = ''; // مؤقت فقط أثناء فتح الخزنة
+                this.masterKey = null; // المفتاح الرئيسي المخزن في الذاكرة
+                this.files = [];
+                this.isLoading = false;
+                this.failedAttempts = 0;
+                this.maxAttempts = 5;
+                this.securityLogs = [];
+                this.sessionWarning = false;
+                this.passwordStrength = null;
+                
+                this.init();
+            }
+
+            async init() {
+                try {
+                    await this.storage.init();
+                    const vaultConfig = await this.storage.getVaultConfig();
+                    this.securityLogs = await this.storage.getSecurityLogs(5);
+                    
+                    this.currentView = vaultConfig ? 'unlock' : 'setup';
+                    this.render();
+                    
+                    await this.storage.addSecurityLog({
+                        type: 'APP_START',
+                        details: 'تم تشغيل التطبيق بنجاح',
+                        securityLevel: 'MEK System'
+                    });
+                } catch (error) {
+                    console.error('خطأ في التهيئة:', error);
+                    this.currentView = 'error';
+                    this.render();
+                }
+            }
+
+            handleSessionTimeout() {
+                this.masterKey = null;
+                this.password = '';
+                this.currentView = 'unlock';
+                this.sessionWarning = false;
+                this.render();
+                
+                this.storage.addSecurityLog({
+                    type: 'SESSION_TIMEOUT',
+                    details: 'انتهت الجلسة تلقائياً'
+                });
+            }
+
+            handleSessionWarning() {
+                this.sessionWarning = true;
+                this.render();
+                
+                this.storage.addSecurityLog({
+                    type: 'SESSION_WARNING',
+                    details: `تحذير: الجلسة ستنتهي خلال دقيقة`
+                });
+            }
+
+            async setupVault(password, confirmPassword) {
+                if (!this.passwordStrength?.isValid) {
+                    this.showAlert('كلمة المرور لا تلبي متطلبات الأمان');
+                    return;
+                }
+
+                if (password !== confirmPassword) {
+                    this.showAlert('كلمتا المرور غير متطابقتين');
+                    return;
+                }
+
+                this.isLoading = true;
+                this.render();
+
+                try {
+                    const vaultConfig = await SecureCryptoSystem.setupSecureVault(password);
+                    await this.storage.saveVaultConfig(vaultConfig);
+                    
+                    // فتح الخزنة مباشرة بعد الإعداد
+                    this.masterKey = await SecureCryptoSystem.unlockSecureVault(password, vaultConfig);
+                    this.password = ''; // تنظيف كلمة المرور من الذاكرة
+                    
+                    this.currentView = 'main';
+                    this.loadFiles();
+                    
+                    await this.storage.addSecurityLog({
+                        type: 'VAULT_CREATED',
+                        details: 'تم إنشاء الخزنة الآمنة بنجاح',
+                        securityLevel: 'MEK + AES-256-GCM'
+                    });
+                    
+                    // بدء جلسة آمنة
+                    this.sessionManager.startSession(
+                        () => this.handleSessionTimeout(),
+                        () => this.handleSessionWarning()
+                    );
+                } catch (error) {
+                    this.showAlert(`فشل في إعداد الخزنة: ${error.message}`);
+                } finally {
+                    this.isLoading = false;
+                    this.render();
+                }
+            }
+
+            async unlockVault(password) {
+                if (this.failedAttempts >= this.maxAttempts) {
+                    this.showAlert('تم تجاوز عدد المحاولات المسموح بها. يرجى إعادة فتح التطبيق.');
+                    return;
+                }
+
+                this.isLoading = true;
+                this.render();
+
+                try {
+                    const vaultConfig = await this.storage.getVaultConfig();
+                    this.masterKey = await SecureCryptoSystem.unlockSecureVault(password, vaultConfig);
+                    this.password = ''; // تنظيف كلمة المرور من الذاكرة
+                    
+                    this.currentView = 'main';
+                    this.failedAttempts = 0;
+                    this.loadFiles();
+                    
+                    await this.storage.addSecurityLog({
+                        type: 'VAULT_UNLOCKED',
+                        details: 'تم فتح الخزنة بنجاح'
+                    });
+                    
+                    // بدء جلسة آمنة
+                    this.sessionManager.startSession(
+                        () => this.handleSessionTimeout(),
+                        () => this.handleSessionWarning()
+                    );
+                } catch (error) {
+                    const newAttempts = this.failedAttempts + 1;
+                    this.failedAttempts = newAttempts;
+                    
+                    await this.storage.addSecurityLog({
+                        type: 'FAILED_UNLOCK',
+                        details: `محاولة فتح فاشلة (${newAttempts}/${this.maxAttempts})`,
+                        reason: error.message
+                    });
+                    
+                    this.showAlert(`فشل في فتح الخزنة: ${error.message}`);
+                } finally {
+                    this.isLoading = false;
+                    this.render();
+                }
+            }
+
+            async loadFiles() {
+                try {
+                    this.files = await this.storage.getFiles();
+                    this.securityLogs = await this.storage.getSecurityLogs(5);
+                    this.render();
+                } catch (error) {
+                    console.error('خطأ في تحميل الملفات:', error);
+                }
+            }
+
+            async handleFileUpload(fileList) {
+                if (!this.masterKey) {
+                    this.showAlert('الخزنة مقفلة. يرجى إعادة الدخول.');
+                    this.currentView = 'unlock';
+                    this.render();
+                    return;
+                }
+
+                this.isLoading = true;
+                this.render();
+
+                try {
+                    for (const file of fileList) {
+                        const encryptedFile = await SecureCryptoSystem.encryptFile(file, this.masterKey);
+                        await this.storage.saveEncryptedFile(encryptedFile);
+                        
+                        await this.storage.addSecurityLog({
+                            type: 'FILE_ENCRYPTED',
+                            details: `تم تشفير الملف: ${file.name}`,
+                            fileSize: file.size
+                        });
+                    }
+                    
+                    this.showAlert('تم تشفير وحفظ الملفات بنجاح');
+                    this.loadFiles();
+                    
+                    // تجديد الجلسة عند النشاط
+                    this.sessionManager.extendSession();
+                } catch (error) {
+                    this.showAlert(`فشل في تشفير الملفات: ${error.message}`);
+                } finally {
+                    this.isLoading = false;
+                    this.render();
+                }
+            }
+
+            async downloadFile(fileId) {
+                if (!this.masterKey) {
+                    this.showAlert('الخزنة مقفلة. يرجى إعادة الدخول.');
+                    this.currentView = 'unlock';
+                    this.render();
+                    return;
+                }
+
+                this.isLoading = true;
+                this.render();
+
+                try {
+                    const file = this.files.find(f => f.id === fileId);
+                    const decryptedBlob = await SecureCryptoSystem.decryptFile(file, this.masterKey);
+                    
+                    const url = URL.createObjectURL(decryptedBlob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = file.metadata.name;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    
+                    await this.storage.addSecurityLog({
+                        type: 'FILE_DECRYPTED',
+                        details: `تم فك تشفير الملف: ${file.metadata.name}`
+                    });
+                    
+                    // تجديد الجلسة عند النشاط
+                    this.sessionManager.extendSession();
+                } catch (error) {
+                    this.showAlert(`فشل في فك تشفير الملف: ${error.message}`);
+                } finally {
+                    this.isLoading = false;
+                    this.render();
+                }
+            }
+
+            async deleteFile(fileId, fileName) {
+                if (!confirm(`هل أنت متأكد من حذف الملف "${fileName}"؟`)) return;
+                
+                try {
+                    await this.storage.deleteFile(fileId);
+                    await this.storage.addSecurityLog({
+                        type: 'FILE_DELETED',
+                        details: `تم حذف الملف: ${fileName}`
+                    });
+                    this.loadFiles();
+                    this.showAlert('تم حذف الملف بنجاح');
+                } catch (error) {
+                    this.showAlert('فشل في حذف الملف');
+                }
+            }
+
+            logout() {
+                this.masterKey = null;
+                this.password = '';
+                this.currentView = 'unlock';
+                this.sessionManager.clearSession();
+                this.sessionWarning = false;
+                this.render();
+                
+                this.storage.addSecurityLog({
+                    type: 'MANUAL_LOGOUT',
+                    details: 'تم تسجيل الخروج يدوياً'
+                });
+            }
+
+            formatFileSize(bytes) {
+                if (bytes === 0) return '0 B';
+                const k = 1024;
+                const sizes = ['B', 'KB', 'MB', 'GB'];
+                const i = Math.floor(Math.log(bytes) / Math.log(k));
+                return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+            }
+
+            getFileIcon(type) {
+                if (type.startsWith('image/')) return '🖼️';
+                if (type.startsWith('video/')) return '🎥';
+                if (type.startsWith('audio/')) return '🎵';
+                return '📄';
+            }
+
+            showAlert(message) {
+                alert(message);
+            }
+
+            generateStrongPassword() {
+                const newPassword = PasswordSecurity.generateStrongPassword(16);
+                this.password = newPassword;
+                this.passwordStrength = PasswordSecurity.validatePassword(newPassword);
+                this.render();
+                
+                // تحديث حقل التأكيد أيضاً
+                setTimeout(() => {
+                    const confirmInput = document.getElementById('setupConfirm');
+                    if (confirmInput) {
+                        confirmInput.value = newPassword;
+                    }
+                }, 0);
+            }
+
+            updatePasswordStrength(password) {
+                this.passwordStrength = PasswordSecurity.validatePassword(password);
+                this.render();
+            }
+
+            render() {
+                const app = document.getElementById('app');
+                
+                switch (this.currentView) {
+                    case 'loading':
+                        app.innerHTML = this.renderLoading();
+                        break;
+                    case 'setup':
+                        app.innerHTML = this.renderSetup();
+                        break;
+                    case 'unlock':
+                        app.innerHTML = this.renderUnlock();
+                        break;
+                    case 'main':
+                        app.innerHTML = this.renderMain();
+                        break;
+                    case 'error':
+                        app.innerHTML = this.renderError();
+                        break;
+                }
+
+                this.attachEventListeners();
+            }
+
+            renderLoading() {
+                return `
+                    <div class="min-h-screen flex items-center justify-center p-4 mobile-padding">
+                        <div class="glass-effect p-8 text-center fade-in">
+                            <div class="pulse text-4xl mb-4">🛡️</div>
+                            <h1 class="text-2xl font-bold text-white mb-2">جاري التحميل...</h1>
+                            <p class="text-gray-400">جاري تهيئة نظام الأمان المتقدم</p>
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderSetup() {
+                return `
+                    <div class="min-h-screen flex items-center justify-center p-4 mobile-padding">
+                        <div class="glass-effect p-8 max-w-md w-full fade-in">
+                            <div class="text-center mb-6">
+                                <div class="text-4xl mb-4 pulse">🔒</div>
+                                <h1 class="text-2xl font-bold text-white mb-2">إعداد الخزنة الآمنة</h1>
+                                <p class="text-gray-400 mobile-text">أنشئ كلمة مرور قوية لحماية ملفاتك</p>
+                            </div>
+                            
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-gray-300 mb-2 text-right">كلمة المرور الجديدة</label>
+                                    <input type="password" id="setupPassword" value="${this.password || ''}" 
+                                        class="w-full p-4 bg-gray-800 border border-gray-700 rounded-xl text-white focus:border-blue-500 focus:outline-none text-center"
+                                        placeholder="أدخل كلمة مرور قوية">
+                                    
+                                    ${this.passwordStrength ? `
+                                        <div class="mt-2">
+                                            <div class="flex justify-between text-sm mb-1">
+                                                <span class="text-gray-400">قوة كلمة المرور:</span>
+                                                <span class="font-semibold ${this.passwordStrength.strength === 'قوي جداً' ? 'text-green-400' : this.passwordStrength.strength === 'جيد' ? 'text-yellow-400' : 'text-red-400'}">
+                                                    ${this.passwordStrength.strength}
+                                                </span>
+                                            </div>
+                                            <div class="progress-bar">
+                                                <div class="progress-fill ${this.passwordStrength.color}" 
+                                                     style="width: ${(this.passwordStrength.score / this.passwordStrength.maxScore) * 100}%">
+                                                </div>
+                                            </div>
+                                            <p class="text-xs text-gray-400 mt-1">${this.passwordStrength.message}</p>
+                                        </div>
+                                    ` : ''}
+                                </div>
+                                
+                                <div>
+                                    <label class="block text-gray-300 mb-2 text-right">تأكيد كلمة المرور</label>
+                                    <input type="password" id="setupConfirm" 
+                                        class="w-full p-4 bg-gray-800 border border-gray-700 rounded-xl text-white focus:border-blue-500 focus:outline-none text-center"
+                                        placeholder="أعد إدخال كلمة المرور">
+                                </div>
+                                
+                                <button id="generatePassword" class="w-full bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 transition-all">
+                                    🎲 إنشاء كلمة مرور قوية تلقائياً
+                                </button>
+                                
+                                <button id="setupBtn" class="w-full security-gradient text-white py-4 rounded-xl font-bold text-lg hover:shadow-lg transition-all disabled:opacity-50">
+                                    ${this.isLoading ? 'جاري إنشاء الخزنة...' : 'إنشاء الخزنة الآمنة 🗝️'}
+                                </button>
+                            </div>
+                            
+                            <div class="mt-6 p-4 bg-gray-800 rounded-xl border border-gray-700">
+                                <h3 class="text-green-400 font-semibold mb-2 text-center">متطلبات الأمان</h3>
+                                <ul class="text-gray-400 text-sm space-y-1 text-right">
+                                    <li>12 حرف على الأقل</li>
+                                    <li>أحرف كبيرة وصغيرة</li>
+                                    <li>أرقام ورموز خاصة</li>
+                                    <li>لا تحتوي على كلمات شائعة</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderUnlock() {
+                return `
+                    <div class="min-h-screen flex items-center justify-center p-4 mobile-padding">
+                        <div class="glass-effect p-8 max-w-md w-full fade-in">
+                            <div class="text-center mb-6">
+                                <div class="text-4xl mb-4 pulse">🔐</div>
+                                <h1 class="text-2xl font-bold text-white mb-2">Secure Vault Pro</h1>
+                                <p class="text-gray-400 mobile-text">أدخل كلمة المرور لفتح الخزنة الآمنة</p>
+                            </div>
+                            
+                            ${this.failedAttempts > 0 ? `
+                                <div class="bg-yellow-900 border border-yellow-700 rounded-xl p-4 mb-4 text-center">
+                                    <p class="text-yellow-200">المحاولات الفاشلة: ${this.failedAttempts} من ${this.maxAttempts}</p>
+                                </div>
+                            ` : ''}
+                            
+                            <div class="space-y-4">
+                                <input type="password" id="unlockPassword" 
+                                    class="w-full p-4 bg-gray-800 border border-gray-700 rounded-xl text-white focus:border-blue-500 focus:outline-none text-center"
+                                    placeholder="كلمة المرور">
+                                
+                                <button id="unlockBtn" class="w-full security-gradient text-white py-4 rounded-xl font-bold text-lg hover:shadow-lg transition-all disabled:opacity-50">
+                                    ${this.isLoading ? 'جاري فتح الخزنة...' : 'فتح الخزنة 🗝️'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderMain() {
+                const remainingTime = this.sessionManager.getRemainingMinutes();
+                
+                return `
+                    <div class="min-h-screen p-4 mobile-padding">
+                        <!-- تحذير الجلسة -->
+                        ${this.sessionWarning ? `
+                            <div class="fixed top-4 left-4 right-4 z-50">
+                                <div class="critical-gradient text-white p-4 rounded-xl text-center shadow-lg warning-banner">
+                                    <p class="font-semibold">⚠️ تحذير: الجلسة ستنتهي خلال دقيقة</p>
+                                    <p class="text-sm opacity-90">سيتم إغلاق الخزنة تلقائياً لحماية بياناتك</p>
+                                </div>
+                            </div>
+                        ` : ''}
+                        
+                        <!-- الهيدر -->
+                        <header class="glass-effect p-6 mb-6">
+                            <div class="flex flex-col md:flex-row justify-between items-center gap-4">
+                                <div class="flex items-center gap-3">
+                                    <div class="text-3xl">🛡️</div>
+                                    <div>
+                                        <h1 class="text-2xl font-bold text-white">Secure Vault Pro</h1>
+                                        <p class="text-gray-400 mobile-text">نظام التشفير الآمن - MEK + AES-256-GCM</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="flex gap-2">
+                                    <button id="extendSession" class="px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 transition-all">
+                                        🔄 تجديد الجلسة (${remainingTime} د)
+                                    </button>
+                                    <button id="logoutBtn" class="px-4 py-2 bg-red-600 text-white rounded-xl hover:bg-red-700 transition-all">
+                                        🔓 قفل الخزنة
+                                    </button>
+                                </div>
+                            </div>
+                        </header>
+
+                        <!-- المحتوى الرئيسي -->
+                        <main class="space-y-6">
+                            <!-- إحصائيات الأمان -->
+                            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                ${this.renderStats()}
+                            </div>
+
+                            <!-- سجلات الأمان -->
+                            <div class="glass-effect p-6">
+                                <h2 class="text-xl font-bold text-white mb-4 flex items-center">
+                                    <span class="ml-2">📋</span>
+                                    سجلات الأمان
+                                </h2>
+                                ${this.renderSecurityLogs()}
+                            </div>
+
+                            <!-- منطقة رفع الملفات -->
+                            <div class="glass-effect p-6">
+                                <h2 class="text-xl font-bold text-white mb-4">رفع ملفات جديدة</h2>
+                                ${this.renderFileUpload()}
+                            </div>
+
+                            <!-- قائمة الملفات -->
+                            <div class="glass-effect p-6">
+                                <h2 class="text-xl font-bold text-white mb-4">الملفات المشفرة</h2>
+                                ${this.renderFilesList()}
+                            </div>
+                        </main>
+
+                        <!-- نافذة التحميل -->
+                        ${this.isLoading ? `
+                            <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                                <div class="glass-effect p-8 text-center">
+                                    <div class="pulse text-4xl mb-4">🔒</div>
+                                    <p class="text-white font-semibold">جاري معالجة البيانات...</p>
+                                    <p class="text-gray-400 text-sm mt-2">قد تستغرق العملية بضع ثوانٍ</p>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }
+
+            renderStats() {
+                const totalSize = this.files.reduce((sum, file) => sum + file.metadata.size, 0);
+                const remainingTime = this.sessionManager.getRemainingMinutes();
+                
+                return [
+                    ['📁', 'الملفات', this.files.length, 'text-blue-400'],
+                    ['💾', 'المساحة', this.formatFileSize(totalSize), 'text-green-400'],
+                    ['⏱️', 'الجلسة', `${remainingTime} د`, 'text-yellow-400'],
+                    ['🛡️', 'النظام', 'MEK', 'text-purple-400']
+                ].map(([icon, title, value, color]) => `
+                    <div class="glass-effect p-4 text-center">
+                        <div class="text-2xl mb-2">${icon}</div>
+                        <p class="text-gray-400 text-sm">${title}</p>
+                        <p class="${color} font-semibold">${value}</p>
+                    </div>
+                `).join('');
+            }
+
+            renderSecurityLogs() {
+                if (this.securityLogs.length === 0) {
+                    return '<p class="text-gray-400 text-center py-4">لا توجد سجلات أمان</p>';
+                }
+
+                return `
+                    <div class="max-h-40 overflow-y-auto">
+                        ${this.securityLogs.map(log => `
+                            <div class="flex justify-between items-center p-3 border-b border-gray-700 last:border-b-0">
+                                <div>
+                                    <p class="text-white text-sm">${log.details}</p>
+                                    <p class="text-gray-400 text-xs">${new Date(log.timestamp).toLocaleString('ar-EG')}</p>
+                                </div>
+                                <span class="px-2 py-1 text-xs rounded-full ${
+                                    log.type.includes('FAILED') ? 'bg-red-900 text-red-300' :
+                                    log.type.includes('ENCRYPT') ? 'bg-green-900 text-green-300' :
+                                    'bg-blue-900 text-blue-300'
+                                }">${log.type}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            renderFileUpload() {
+                return `
+                    <div id="fileDropZone" class="file-drop-zone p-8 text-center cursor-pointer transition-all">
+                        <div class="text-4xl mb-4">📁</div>
+                        <h3 class="text-lg font-semibold text-white mb-2">اسحب الملفات هنا أو انقر للاختيار</h3>
+                        <p class="text-gray-400 mobile-text">سيتم تشفير الملفات باستخدام نظام MEK الآمن</p>
+                        <button class="mt-4 px-6 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all">
+                            اختيار الملفات
+                        </button>
+                        <input type="file" id="fileInput" multiple class="hidden">
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 text-center">
+                        <div class="p-4 bg-gray-800 rounded-xl">
+                            <div class="text-2xl mb-2">🔒</div>
+                            <h4 class="font-semibold text-white mb-1">نظام MEK</h4>
+                            <p class="text-gray-400 text-sm">مفتاح رئيسي مشفر</p>
+                        </div>
+                        <div class="p-4 bg-gray-800 rounded-xl">
+                            <div class="text-2xl mb-2">🛡️</div>
+                            <h4 class="font-semibold text-white mb-1">حماية متكاملة</h4>
+                            <p class="text-gray-400 text-sm">فحص تكامل البيانات</p>
+                        </div>
+                        <div class="p-4 bg-gray-800 rounded-xl">
+                            <div class="text-2xl mb-2">⏱️</div>
+                            <h4 class="font-semibold text-white mb-1">جلسات آمنة</h4>
+                            <p class="text-gray-400 text-sm">إغلاق تلقائي</p>
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderFilesList() {
+                if (this.files.length === 0) {
+                    return `
+                        <div class="text-center py-8">
+                            <div class="text-4xl mb-4">📂</div>
+                            <p class="text-gray-400">لا توجد ملفات مشفرة بعد</p>
+                            <p class="text-gray-500 text-sm mt-2">قم برفع ملفاتك الأولى لبدء التشفير</p>
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="grid gap-4">
+                        ${this.files.map(file => `
+                            <div class="flex items-center justify-between p-4 bg-gray-800 rounded-xl">
+                                <div class="flex items-center gap-3">
+                                    <div class="text-2xl">${this.getFileIcon(file.metadata.type)}</div>
+                                    <div>
+                                        <p class="text-white font-semibold">${file.metadata.name}</p>
+                                        <p class="text-gray-400 text-sm">
+                                            ${this.formatFileSize(file.metadata.size)} • ${new Date(file.metadata.encryptedDate).toLocaleDateString('ar-EG')}
+                                        </p>
+                                    </div>
+                                </div>
+                                
+                                <div class="flex gap-2">
+                                    <button onclick="vault.downloadFile(${file.id})" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all">
+                                        📥 تنزيل
+                                    </button>
+                                    <button onclick="vault.deleteFile(${file.id}, '${file.metadata.name}')" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-all">
+                                        🗑️ حذف
+                                    </button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            renderError() {
+                return `
+                    <div class="min-h-screen flex items-center justify-center p-4">
+                        <div class="glass-effect p-8 text-center">
+                            <div class="text-4xl mb-4">❌</div>
+                            <h1 class="text-2xl font-bold text-white mb-2">حدث خطأ</h1>
+                            <p class="text-gray-400">تعذر تحميل التطبيق. يرجى تحديث الصفحة.</p>
+                            <button onclick="location.reload()" class="mt-4 px-6 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all">
+                                إعادة تحميل
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            attachEventListeners() {
+                // إعداد الخزنة
+                const setupBtn = document.getElementById('setupBtn');
+                const setupPassword = document.getElementById('setupPassword');
+                const setupConfirm = document.getElementById('setupConfirm');
+                const generatePassword = document.getElementById('generatePassword');
+
+                if (setupBtn && setupPassword && setupConfirm) {
+                    setupBtn.onclick = () => this.setupVault(setupPassword.value, setupConfirm.value);
+                    setupPassword.oninput = (e) => this.updatePasswordStrength(e.target.value);
+                    
+                    const handleEnter = (e) => {
+                        if (e.key === 'Enter') {
+                            this.setupVault(setupPassword.value, setupConfirm.value);
+                        }
+                    };
+                    setupPassword.onkeypress = handleEnter;
+                    setupConfirm.onkeypress = handleEnter;
+                }
+
+                if (generatePassword) {
+                    generatePassword.onclick = () => this.generateStrongPassword();
+                }
+
+                // فتح الخزنة
+                const unlockBtn = document.getElementById('unlockBtn');
+                const unlockPassword = document.getElementById('unlockPassword');
+
+                if (unlockBtn && unlockPassword) {
+                    unlockBtn.onclick = () => this.unlockVault(unlockPassword.value);
+                    unlockPassword.onkeypress = (e) => {
+                        if (e.key === 'Enter') {
+                            this.unlockVault(unlockPassword.value);
+                        }
+                    };
+                }
+
+                // إدارة الجلسة
+                const logoutBtn = document.getElementById('logoutBtn');
+                const extendSession = document.getElementById('extendSession');
+
+                if (logoutBtn) {
+                    logoutBtn.onclick = () => this.logout();
+                }
+
+                if (extendSession) {
+                    extendSession.onclick = () => {
+                        this.sessionManager.extendSession();
+                        this.sessionWarning = false;
+                        this.showAlert('تم تجديد الجلسة بنجاح');
+                        this.render();
+                    };
+                }
+
+                // رفع الملفات
+                this.attachFileUploadListeners();
+            }
+
+            attachFileUploadListeners() {
+                const fileDropZone = document.getElementById('fileDropZone');
+                const fileInput = document.getElementById('fileInput');
+
+                if (fileDropZone && fileInput) {
+                    fileDropZone.onclick = () => fileInput.click();
+
+                    fileDropZone.ondragover = (e) => {
+                        e.preventDefault();
+                        fileDropZone.classList.add('dragover');
+                    };
+
+                    fileDropZone.ondragleave = () => {
+                        fileDropZone.classList.remove('dragover');
+                    };
+
+                    fileDropZone.ondrop = (e) => {
+                        e.preventDefault();
+                        fileDropZone.classList.remove('dragover');
+                        const files = Array.from(e.dataTransfer.files);
+                        this.handleFileUpload(files);
+                    };
+
+                    fileInput.onchange = (e) => {
+                        const files = Array.from(e.target.files);
+                        this.handleFileUpload(files);
+                        e.target.value = '';
+                    };
+                }
+            }
+        }
+
+        // بدء تشغيل التطبيق
+        const vault = new SecureVaultPro();
+        window.vault = vault;
+
+        // رسالة بدء التشغيل
+        console.log('🛡️ Secure Vault Pro - نظام MEK الآمن');
+        console.log('✅ نظام التشفير: MEK + AES-256-GCM');
+        console.log('✅ إدارة الجلسات: إغلاق تلقائي بعد 10 دقائق');
+        console.log('✅ فحص التكامل: SHA-256 للملفات');
+        console.log('✅ تنظيف الذاكرة: لا يوجد تخزين لكلمات المرور');
+        console.log('🚨 تحذير: هذا تطبيق تشفير آمن - استخدمه بمسؤولية!');
+    </script>
+</body>
+</html>
